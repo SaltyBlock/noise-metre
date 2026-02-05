@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>环境噪声监测 Pro</title>
+    <style>
+        :root {
+            --bg-color: #f0f4f8;
+            --text-color: #333;
+            --card-bg: #ffffff;
+            --primary-color: #3b82f6;
+            --safe-color: #10b981;
+            --warn-color: #f59e0b;
+            --danger-color: #ef4444;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s;
+            padding: 20px 0;
+            box-sizing: border-box;
+        }
+
+        /* 报警闪烁动画 */
+        body.alarm-active {
+            animation: flash-red 0.5s infinite alternate;
+        }
+
+        @keyframes flash-red {
+            from { background-color: var(--danger-color); }
+            to { background-color: #7f1d1d; }
+        }
+
+        .container {
+            width: 90%;
+            max-width: 400px;
+            background: var(--card-bg);
+            padding: 1.5rem;
+            border-radius: 24px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            text-align: center;
+            position: relative;
+            z-index: 2;
+        }
+
+        h1 { margin: 0; font-size: 1.1rem; color: #666; }
+
+        /* 仪表盘区域 */
+        .meter-display {
+            position: relative;
+            width: 160px;
+            height: 160px;
+            margin: 0 auto;
+            border-radius: 50%;
+            border: 8px solid #e5e7eb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            transition: border-color 0.2s;
+        }
+
+        #db-value { font-size: 3.5rem; font-weight: 700; line-height: 1; }
+        .unit { font-size: 0.9rem; color: #888; }
+
+        /* 参照文本 */
+        .reference-box {
+            background: #f8fafc;
+            padding: 10px;
+            border-radius: 12px;
+            min-height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #reference-text { font-weight: 600; color: var(--primary-color); }
+
+        /* 波形图 Canvas */
+        .canvas-container {
+            width: 100%;
+            height: 100px;
+            background: #f1f5f9;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+        }
+        canvas { width: 100%; height: 100%; display: block; }
+
+        /* 阈值设置控件 */
+        .controls {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            padding: 15px;
+            border-radius: 12px;
+            text-align: left;
+        }
+        
+        .control-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        input[type=range] {
+            width: 100%;
+            height: 6px;
+            background: #e5e7eb;
+            border-radius: 5px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+        
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: var(--primary-color);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        /* 按钮 */
+        #start-btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 15px;
+            font-size: 1rem;
+            border-radius: 50px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: 600;
+            box-shadow: 0 4px 6px rgba(59, 130, 246, 0.3);
+            transition: transform 0.1s, background-color 0.3s;
+        }
+        
+        #start-btn:active { transform: scale(0.98); }
+        #start-btn.recording { background-color: #ef4444; box-shadow: 0 4px 6px rgba(239, 68, 68, 0.3); }
+
+        /* 颜色状态工具类 */
+        .status-safe { border-color: var(--safe-color) !important; }
+        .text-safe { color: var(--safe-color) !important; }
+        .status-warn { border-color: var(--warn-color) !important; }
+        .text-warn { color: var(--warn-color) !important; }
+        .status-danger { border-color: var(--danger-color) !important; }
+        .text-danger { color: var(--danger-color) !important; }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>环境噪声监测 Pro</h1>
+        
+        <div id="meter" class="meter-display">
+            <span id="db-value">--</span>
+            <span class="unit">dB</span>
+        </div>
+
+        <div class="reference-box">
+            <span id="reference-text">等待监测...</span>
+        </div>
+
+        <!-- 历史波形图 -->
+        <div class="canvas-container">
+            <canvas id="waveform"></canvas>
+        </div>
+
+        <!-- 阈值控制器 -->
+        <div class="controls">
+            <div class="control-header">
+                <span>报警阈值</span>
+                <span id="threshold-val" style="color:var(--danger-color)">90 dB</span>
+            </div>
+            <input type="range" id="threshold-input" min="50" max="130" value="90">
+        </div>
+
+        <button id="start-btn">开始监测</button>
+    </div>
+
+    <script>
+        // DOM 元素
+        const startBtn = document.getElementById('start-btn');
+        const dbDisplay = document.getElementById('db-value');
+        const refText = document.getElementById('reference-text');
+        const meter = document.getElementById('meter');
+        const canvas = document.getElementById('waveform');
+        const ctx = canvas.getContext('2d');
+        const thresholdInput = document.getElementById('threshold-input');
+        const thresholdValDisplay = document.getElementById('threshold-val');
+
+        // 变量状态
+        let isRecording = false;
+        let audioContext, mediaStreamSource, analyser, dataArray;
+        let updateInterval;
+        let dbHistory = []; // 用于绘制波形
+        let alarmThreshold = 90;
+        let isAlarmActive = false;
+
+        // Canvas 设置
+        function resizeCanvas() {
+            canvas.width = canvas.parentElement.offsetWidth;
+            canvas.height = canvas.parentElement.offsetHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // 监听阈值滑块
+        thresholdInput.addEventListener('input', (e) => {
+            alarmThreshold = e.target.value;
+            thresholdValDisplay.textContent = `${alarmThreshold} dB`;
+        });
+
+        // 噪声等级参考
+        const noiseLevels = [
+            { threshold: 0, label: "极静 (录音室)", class: "safe" },
+            { threshold: 30, label: "安静 (图书馆)", class: "safe" },
+            { threshold: 50, label: "正常交谈", class: "safe" },
+            { threshold: 70, label: "嘈杂 (闹市)", class: "warn" },
+            { threshold: 90, label: "很吵 (机械声)", class: "danger" },
+            { threshold: 110, label: "极度危险 (飞机)", class: "danger" }
+        ];
+
+        startBtn.addEventListener('click', toggleMonitoring);
+
+        async function toggleMonitoring() {
+            if (isRecording) {
+                stopMonitoring();
+            } else {
+                try {
+                    await startMonitoring();
+                } catch (err) {
+                    alert("麦克风启动失败，请检查HTTPS或权限。\n" + err.message);
+                }
+            }
+        }
+
+        async function startMonitoring() {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            
+            mediaStreamSource = audioContext.createMediaStreamSource(stream);
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 1024;
+            mediaStreamSource.connect(analyser);
+            
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+            isRecording = true;
+            startBtn.textContent = "停止监测";
+            startBtn.classList.add('recording');
+            
+            // 清空历史数据
+            dbHistory = new Array(Math.ceil(canvas.width / 2)).fill(0);
+            
+            drawLoop();
+        }
+
+        function stopMonitoring() {
+            if (audioContext) audioContext.close();
+            cancelAnimationFrame(updateInterval);
+            isRecording = false;
+            startBtn.textContent = "开始监测";
+            startBtn.classList.remove('recording');
+            dbDisplay.textContent = "--";
+            meter.className = "meter-display";
+            stopAlarm();
+        }
+
+        function triggerAlarm() {
+            if (!isAlarmActive) {
+                document.body.classList.add('alarm-active');
+                isAlarmActive = true;
+            }
+        }
+
+        function stopAlarm() {
+            if (isAlarmActive) {
+                document.body.classList.remove('alarm-active');
+                isAlarmActive = false;
+            }
+        }
+
+        function drawLoop() {
+            if (!isRecording) return;
+            updateInterval = requestAnimationFrame(drawLoop);
+
+            analyser.getByteFrequencyData(dataArray);
+
+            // 1. 计算 dB (RMS)
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] * dataArray[i];
+            let rms = Math.sqrt(sum / dataArray.length);
+            let db = rms > 0 ? Math.round(20 * Math.log10(rms) * 1.5 - 10) : 0;
+            db = Math.max(0, Math.min(db, 130));
+
+            // 2. 更新 UI 文字
+            dbDisplay.textContent = db;
+            
+            // 3. 更新参照状态
+            const level = noiseLevels.slice().reverse().find(l => db >= l.threshold);
+            if (level) {
+                refText.textContent = level.label;
+                refText.className = `text-${level.class}`;
+                meter.className = `meter-display status-${level.class}`;
+            }
+
+            // 4. 报警逻辑
+            if (db >= alarmThreshold) {
+                triggerAlarm();
+                refText.textContent = "⚠️ 警告：噪音超标！";
+            } else {
+                stopAlarm();
+            }
+
+            // 5. 更新波形历史数据
+            dbHistory.push(db);
+            if (dbHistory.length > canvas.width / 2) {
+                dbHistory.shift();
+            }
+
+            // 6. 绘制波形图
+            drawWaveform();
+        }
+
+        function drawWaveform() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.beginPath();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#3b82f6';
+
+            // 将 dbHistory 映射到 Canvas 坐标
+            // X轴：数组索引 * 2 (每个点占2像素宽)
+            // Y轴：(130 - db) / 130 * height (dB越高Y越小，即越高)
+            
+            for (let i = 0; i < dbHistory.length; i++) {
+                const x = i * 2;
+                const dbVal = dbHistory[i];
+                // 简单的归一化: 假设最大130dB
+                const y = canvas.height - (dbVal / 130) * canvas.height;
+                
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        }
+    </script>
+</body>
+</html>
